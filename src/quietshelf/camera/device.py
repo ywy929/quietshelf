@@ -35,6 +35,7 @@ WAITS_S = (2, 4, 8, 16)  # between the five attempts
 class Slot:
     url: str
     key: str
+    fields: tuple[tuple[str, str], ...] = ()  # the signed form, sent ahead of the file
 
 
 class Network(Protocol):

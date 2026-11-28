@@ -37,7 +37,59 @@ services:
       retries: 30
     restart: unless-stopped
 
+  upload:
+    build: .
+    command: ["upload"]
+    environment:
+      QUIETSHELF_STORE: minio:9000
+      QUIETSHELF_STORE_URL: http://minio:9000
+      QUIETSHELF_DEVICE: cam-harbour-1
+      QUIETSHELF_DEVICE_SECRET: harbour-street-demo-secret
+    depends_on:
+      - minio
+    restart: unless-stopped
+
+  ingest:
+    build: .
+    command: ["ingest"]
+    environment:
+      QUIETSHELF_DATABASE_URL: postgresql://quietshelf:quietshelf-local@db:5432/quietshelf
+      QUIETSHELF_READY_FILE: /tmp/quietshelf-ingest-subscribed
+    volumes:
+      - keys:/keys:ro
+    depends_on:
+      broker:
+        condition: service_started
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/quietshelf-ingest-subscribed"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  camera:
+    build: .
+    command: ["camera"]
+    environment:
+      QUIETSHELF_DEVICE: cam-harbour-1
+      QUIETSHELF_DEVICE_SECRET: harbour-street-demo-secret
+      # Demo mode: no cooldown, a frame a minute. The installer's tag, written before power-on.
+      QUIETSHELF_INSTALL_TAG: "v=1\\nssid=Harbour Street\\npass=tins-and-loaves\\nsec=psk\\ncooldown=0\\ntick=60\\n"
+    volumes:
+      - keys:/keys
+    ports:
+      - "127.0.0.1:8570:8520"
+    depends_on:
+      upload:
+        condition: service_started
+      ingest:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
+  keys:
   store-data:
   broker-data:
   db-data:
