@@ -111,6 +111,21 @@ test("the record rules", () => {
   expect(tagRecord({ ...ok, ssid: "a\nb" })).toEqual({ error: "The network name cannot hold a line break." });
 });
 
+test("the record is what the camera will read: values trimmed as the camera trims them", () => {
+  const ok = { ssid: "Shop", pass: "", sec: "open" as const, cooldown: 0, tick: 60 };
+  expect(tagRecord({ ...ok, ssid: "  Shop  " })).toEqual({ record: "v=1\nssid=Shop\nsec=open\ncooldown=0\ntick=60\n" });
+  expect(tagRecord({ ...ok, ssid: "   " })).toEqual({ error: "A network name of 1 to 32 characters." });
+  expect(tagRecord({ ...ok, sec: "psk", pass: "     " })).toEqual({ error: "A secured network needs a passphrase of 1 to 63 characters." });
+  expect(tagRecord({ ...ok, sec: "psk", pass: " tins and loaves " })).toEqual({ record: "v=1\nssid=Shop\npass=tins and loaves\nsec=psk\ncooldown=0\ntick=60\n" });
+  expect(tagRecord({ ...ok, ssid: "a=b" })).toEqual({ record: "v=1\nssid=a=b\nsec=open\ncooldown=0\ntick=60\n" });
+});
+
+test("an empty number field is not written as zero", () => {
+  const ok = { ssid: "Shop", pass: "", sec: "open" as const, cooldown: 0, tick: 60 };
+  expect(tagRecord({ ...ok, cooldown: Number.NaN })).toEqual({ error: "A rest of 0 to 3,600 seconds." });
+  expect(tagRecord({ ...ok, tick: Number.NaN })).toEqual({ error: "A frame every 60 to 86,400 seconds, or 0 for none." });
+});
+
 test("with the floor off there are no controls", async () => {
   stub({ ...STATE, floorOn: false });
   render(<FloorPage />);
@@ -118,4 +133,18 @@ test("with the floor off there are no controls", async () => {
   expect(screen.queryByRole("button", { name: "Wave at it" })).not.toBeInTheDocument();
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(screen.getByRole("log")).toBeInTheDocument();
+});
+
+
+test("an emptied number field is refused, not written as zero", async () => {
+  stub();
+  const user = userEvent.setup();
+  render(<FloorPage />);
+  await screen.findByText("boots 7");
+  await user.type(screen.getByLabelText("Network name"), "Shop");
+  await user.type(screen.getByLabelText("Passphrase"), "secret");
+  await user.clear(screen.getByLabelText("A frame every (s)"));
+  await user.click(screen.getByRole("button", { name: "Write the tag" }));
+  expect(screen.getByText(/A frame every 60 to 86,400 seconds/)).toBeInTheDocument();
+  expect(calls).toHaveLength(0);
 });

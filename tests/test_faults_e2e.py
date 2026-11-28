@@ -54,17 +54,34 @@ def uploads(cam: Camera) -> int:
     return sum(1 for e in cam.log if e["event"] == "uploaded")
 
 
+@pytest.mark.parametrize("jump", [310, -310])
 def test_drift_past_five_minutes_loses_frames_until_a_power_cycle(
-    minio: Any, upload_url: str, broker: tuple[str, int]
+    jump: float, minio: Any, broker: tuple[str, int]
 ) -> None:
+    # The upload service reads the same clock as the camera, so the only difference between
+    # them is the drift: a fast clock and a slow one must both be refused past 300 s.
+    import threading
+
+    import uvicorn
+    from conftest import BUCKET as STORE
+    from conftest import free_port, wait_until
+
+    from quietshelf.upload.app import create_app
+    from quietshelf.upload.signer import MinioSigner
+
     clock = Clock()
-    cam, network = camera(upload_url, clock, broker)
+    port = free_port()
+    app = create_app({"cam-harbour-1": "s3cret"}, MinioSigner(minio[0], STORE, minio[1]), now=clock)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    assert wait_until(lambda: server.started, timeout_s=10)
+    cam, network = camera(f"http://127.0.0.1:{port}", clock, broker)
     try:
         cam.power_cycle()
         clock.t += 30
         cam.motion()
         assert uploads(cam) == 2
-        cam.drift(per_sleep_s=0, jump_s=310)
+        cam.drift(per_sleep_s=0, jump_s=jump)
         clock.t += 30
         cam.motion()
         assert uploads(cam) == 2 and cam.retained.upload_failures == 1 and cam.frames_lost == 1
@@ -73,6 +90,7 @@ def test_drift_past_five_minutes_loses_frames_until_a_power_cycle(
         assert uploads(cam) == 3
     finally:
         network.close()
+        server.should_exit = True
 
 
 def test_a_lost_reply_stores_one_capture_twice_and_both_are_masked(

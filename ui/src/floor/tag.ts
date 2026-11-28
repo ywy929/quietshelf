@@ -3,9 +3,11 @@ export type TagForm = { ssid: string; pass: string; sec: "psk" | "open"; cooldow
 
 const TAG_BYTES = 160; // the camera reads at most this much of the tag
 
-export function tagRecord(f: TagForm): { record: string } | { error: string } {
-  if (/[\r\n=]/.test(f.ssid)) return { error: "The network name cannot hold a line break." };
-  if (/[\r\n]/.test(f.pass)) return { error: "The passphrase cannot hold a line break." };
+export function tagRecord(form: TagForm): { record: string } | { error: string } {
+  if (/[\r\n]/.test(form.ssid)) return { error: "The network name cannot hold a line break." };
+  if (/[\r\n]/.test(form.pass)) return { error: "The passphrase cannot hold a line break." };
+  // The camera trims each value; check and write what it will read.
+  const f = { ...form, ssid: form.ssid.trim(), pass: form.pass.trim() };
   if (f.ssid.length < 1 || f.ssid.length > 32) return { error: "A network name of 1 to 32 characters." };
   if (f.sec === "psk" && (f.pass.length < 1 || f.pass.length > 63))
     return { error: "A secured network needs a passphrase of 1 to 63 characters." };

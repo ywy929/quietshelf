@@ -13,6 +13,9 @@ const FAULTS: [string, string][] = [
   ["looping", "The firmware loops on its requests"],
 ];
 
+// An emptied field is no number at all, not zero: the form refuses it.
+const asNumber = (text: string): number => (text.trim() === "" ? Number.NaN : Number(text));
+
 function hms(t: number): string {
   const d = new Date(t * 1000);
   const two = (n: number) => String(n).padStart(2, "0");
@@ -165,11 +168,11 @@ export function FloorPage() {
               </label>
               <label className="field">
                 Rest after a frame (s)
-                <input type="number" value={form.cooldown} onChange={(e) => setForm({ ...form, cooldown: Number(e.target.value) })} />
+                <input type="number" value={Number.isNaN(form.cooldown) ? "" : form.cooldown} onChange={(e) => setForm({ ...form, cooldown: asNumber(e.target.value) })} />
               </label>
               <label className="field">
                 A frame every (s)
-                <input type="number" value={form.tick} onChange={(e) => setForm({ ...form, tick: Number(e.target.value) })} />
+                <input type="number" value={Number.isNaN(form.tick) ? "" : form.tick} onChange={(e) => setForm({ ...form, tick: asNumber(e.target.value) })} />
               </label>
               {tagError && <p className="error">{tagError}</p>}
               <button type="submit">Write the tag</button>

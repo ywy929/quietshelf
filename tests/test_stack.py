@@ -84,17 +84,23 @@ def test_the_floor_loads_and_reaches_the_camera_and_the_pipeline() -> None:
 def test_a_scene_change_and_a_wave_make_a_new_judged_frame() -> None:
     (before,) = cameras_with_a_snapshot()
     assert httpx.post(f"{PAGES}/camera/scene", json={"kind": "half"}, timeout=5).status_code == 200
+    try:
+        wait_for_a_partial_verdict(before["snapshot"]["key"])
+    finally:
+        httpx.post(f"{PAGES}/camera/scene", json={"kind": "stocked"}, timeout=5)
+
+
+def wait_for_a_partial_verdict(old_key: str) -> None:
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         httpx.post(f"{PAGES}/camera/motion", timeout=5)
         snap = httpx.get(f"{PAGES}/api/cameras/cam-harbour-1/snapshot", timeout=5).json()
         verdict = snap["verdict"]
-        if snap["key"] != before["snapshot"]["key"] and verdict and verdict["state"] == "partial":
+        if snap["key"] != old_key and verdict and verdict["state"] == "partial":
             break
         time.sleep(3)
     else:
         pytest.fail("no new partial verdict in 90 s")
-    httpx.post(f"{PAGES}/camera/scene", json={"kind": "stocked"}, timeout=5)
 
 
 @pytest.mark.filterwarnings("ignore:datetime.datetime.utcnow:DeprecationWarning")
@@ -119,5 +125,10 @@ def test_a_genuinely_signed_quarantine_or_poison_link_is_not_found_at_the_pages(
         link = urlsplit(signer.presigned_get_object("shelf", key, expires=timedelta(seconds=60)))
         conn = http.client.HTTPConnection("127.0.0.1", 8560, timeout=5)
         conn.request("GET", f"{link.path}?{link.query}")
-        assert conn.getresponse().status == 404, key
+        reply = conn.getresponse()
+        body = reply.read()
+        # nginx's own refusal: had the request reached the store, its 404 would be XML.
+        assert reply.status == 404, key
+        assert "text/html" in (reply.getheader("content-type") or ""), key
+        assert b"NoSuchKey" not in body, key
         conn.close()

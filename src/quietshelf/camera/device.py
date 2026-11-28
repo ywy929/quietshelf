@@ -258,8 +258,11 @@ class Camera:
             self.retained = replace(self.retained, clock_set=True)
         uploaded, retries = False, 0
         for attempt in range(len(WAITS_S) + 1):
+            # Signed with what the camera's clock reads as the request goes out. The waits inside
+            # a cycle are accounted, not slept, so adding them would push the signed time ahead
+            # of a server whose clock has not moved, and a slow clock would pass the window.
             slot = self.network.mint(
-                self.device, now + self.clock_offset + net, trigger, captured_at
+                self.device, self.clock() + self.clock_offset, trigger, captured_at
             )
             net += MINT_S
             if slot is not None:

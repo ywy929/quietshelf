@@ -11,6 +11,7 @@
   --error: #7a746c;
   --accent: #1f5f8b;
   --banner: #fbe9e5;
+  --on-accent: #ffffff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -27,6 +28,7 @@
     --error: #8f877d;
     --accent: #6fb0de;
     --banner: #3a2420;
+    --on-accent: #14120f;
     color-scheme: dark;
   }
 }
@@ -86,7 +88,7 @@ footer { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .toggle { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 360px; }
 .field input, .field select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
