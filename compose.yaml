@@ -106,6 +106,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  api:
+    build: .
+    command: ["api"]
+    environment:
+      QUIETSHELF_DATABASE_URL: postgresql://quietshelf:quietshelf-local@db:5432/quietshelf
+      QUIETSHELF_STORE: minio:9000
+      # Links are signed for the address the browser uses; the pages proxy it to the store.
+      QUIETSHELF_PUBLIC_STORE: 127.0.0.1:8560
+      QUIETSHELF_DEVICES: '{"cam-harbour-1": 270}'
+    ports:
+      - "127.0.0.1:8580:8580"
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: unless-stopped
+
+  pages:
+    build: ui
+    ports:
+      - "127.0.0.1:8560:8080"
+    depends_on:
+      - api
+    restart: unless-stopped
+
 volumes:
   camera-keys:
   keys:
