@@ -153,16 +153,55 @@ def camera() -> None:
         network.close()
 
 
+def pipeline() -> None:
+    from quietshelf.pipeline.config import load_devices
+    from quietshelf.pipeline.detect import SceneDetector
+    from quietshelf.pipeline.process import Pipeline
+    from quietshelf.pipeline.service import Sweeper, create_app, set_up_bucket
+    from quietshelf.pipeline.store import MinioStore
+    from quietshelf.pipeline.vision import LocalEstimator
+
+    devices = load_devices(_env("QUIETSHELF_DEVICES", '{"cam-harbour-1": 270}'))
+    token = _env("QUIETSHELF_PIPELINE_TOKEN", "")
+    if not token.strip():
+        raise SystemExit("QUIETSHELF_PIPELINE_TOKEN is not set; the pipeline will not start.")
+    client = _minio()
+    bucket = _env("QUIETSHELF_BUCKET", "shelf")
+    store = MinioStore(client, bucket)
+    work = Pipeline(store, devices, SceneDetector(), LocalEstimator())
+    app = create_app(work, devices, token)
+    stop = threading.Event()
+
+    def start() -> None:
+        # The store's notification target answers only once this service is listening, and
+        # the store may still be starting; keep trying in the background.
+        for _ in range(60):
+            try:
+                set_up_bucket(client, bucket)
+                logging.getLogger("quietshelf").info("The bucket's lifecycle and events are set.")
+                break
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger("quietshelf").warning("Bucket set-up failed (%s); retrying.", e)
+                time.sleep(2)
+        Sweeper(store, work).run(stop)
+
+    threading.Thread(target=start, daemon=True).start()
+    try:
+        uvicorn.run(app, host=_env("QUIETSHELF_BIND", "0.0.0.0"), port=8530, log_level="warning")  # noqa: S104
+    finally:
+        stop.set()
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     parser = argparse.ArgumentParser(prog="quietshelf")
-    parser.add_argument("command", choices=["upload", "ingest", "camera", "migrate"])
+    parser.add_argument("command", choices=["upload", "ingest", "camera", "pipeline", "migrate"])
     command = parser.parse_args().command
     if command == "migrate":
         from quietshelf.db.migrate import migrate
 
         print(migrate(_env("QUIETSHELF_DATABASE_URL", "")))
     else:
-        {"upload": upload, "ingest": ingest, "camera": camera}[command]()
+        {"upload": upload, "ingest": ingest, "camera": camera, "pipeline": pipeline}[command]()

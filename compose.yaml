@@ -9,6 +9,12 @@ services:
     environment:
       MINIO_ROOT_USER: quietshelf
       MINIO_ROOT_PASSWORD: quietshelf-local
+      # Every object written raises an event to the pipeline; events wait in a queue on disk
+      # and are delivered again until the pipeline answers 2xx.
+      MINIO_NOTIFY_WEBHOOK_ENABLE_PIPELINE: "on"
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_PIPELINE: http://pipeline:8530/events
+      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_PIPELINE: harbour-street-pipeline-token
+      MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_PIPELINE: /data/.events
     volumes:
       - store-data:/data
     restart: unless-stopped
@@ -45,6 +51,17 @@ services:
       QUIETSHELF_STORE_URL: http://minio:9000
       QUIETSHELF_DEVICE: cam-harbour-1
       QUIETSHELF_DEVICE_SECRET: harbour-street-demo-secret
+    depends_on:
+      - minio
+    restart: unless-stopped
+
+  pipeline:
+    build: .
+    command: ["pipeline"]
+    environment:
+      QUIETSHELF_STORE: minio:9000
+      QUIETSHELF_DEVICES: '{"cam-harbour-1": 270}'
+      QUIETSHELF_PIPELINE_TOKEN: harbour-street-pipeline-token
     depends_on:
       - minio
     restart: unless-stopped
