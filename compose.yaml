@@ -1,0 +1,43 @@
+name: quietshelf
+
+services:
+  # The object store: one bucket, a quarantine zone that no person or page reads, and a
+  # redacted zone that the read broker signs short-lived links into. Never published.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:e9cf6b99c226e9539ed0f14b6f00e37b07da153c7ba1f4f8709c807574b471ec
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: quietshelf
+      MINIO_ROOT_PASSWORD: quietshelf-local
+    volumes:
+      - store-data:/data
+    restart: unless-stopped
+
+  # The telemetry lane's broker. Reachable only inside the Compose network.
+  broker:
+    image: eclipse-mosquitto:2.0.22
+    volumes:
+      - ./docker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - broker-data:/mosquitto/data
+    restart: unless-stopped
+
+  db:
+    image: postgres:16.15-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    environment:
+      # Reachable only inside the Compose network; never published.
+      POSTGRES_USER: quietshelf
+      POSTGRES_PASSWORD: quietshelf-local
+      POSTGRES_DB: quietshelf
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "quietshelf", "-d", "quietshelf"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  store-data:
+  broker-data:
+  db-data:
