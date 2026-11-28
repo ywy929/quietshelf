@@ -60,7 +60,7 @@ def test_with_the_access_point_down_the_frame_is_lost_and_motion_retries_at_once
     assert camera.retained.upload_failures == 1
     assert camera.sleep is not None and camera.sleep.motion and not camera.sleep.cooldown
     assert camera.frames_lost == 1
-    clock.t += 5
+    clock.t += 40  # once the 30 s join timeout has ended the cycle
     network.ap_up = True
     camera.motion()
     assert len(network.uploads) == 1
@@ -149,3 +149,43 @@ def test_telemetry_carries_the_change_check_and_health() -> None:
         "battery_mv",
         "battery_pct",
     } <= set(t)
+
+
+def test_motion_at_the_instant_a_cooldown_ends_is_a_blip_not_a_cycle() -> None:
+    camera, network, clock = powered()
+    assert camera.sleep is not None and camera.sleep.cooldown
+    assert camera.sleep.alarm_at is not None
+    clock.t = camera.sleep.alarm_at
+    camera.motion()
+    assert len(network.uploads) == 1
+    assert [e["event"] for e in camera.log].count("blip") == 1
+    assert camera.sleep.motion and not camera.sleep.cooldown
+
+
+def test_motion_while_the_camera_is_still_awake_is_ignored() -> None:
+    camera, network, clock = powered(ap_up=False)  # awake for the whole 30 s join timeout
+    clock.t += 5
+    network.ap_up = True
+    camera.motion()
+    assert network.uploads == [] and camera.frames_lost == 1
+    assert camera.log[-1]["event"] == "motion-ignored"
+
+
+def test_a_frame_that_is_not_a_whole_jpeg_fails_the_cycle_before_any_network() -> None:
+    camera, network, clock = make()
+    camera.scene = lambda: b"\xff\xd8" + b"\x00" * 400  # type: ignore[method-assign]
+    camera.write_tag(GOOD_TAG)
+    camera.power_cycle()
+    assert network.calls == []
+    assert camera.flash_baseline is None
+    assert camera.retained.upload_failures == 1 and camera.frames_lost == 1
+    assert camera.sleep is not None and camera.sleep.motion and not camera.sleep.cooldown
+    assert [e["reason"] for e in camera.log if e["event"] == "cycle-failed"] == ["capture"]
+
+
+def test_a_good_cycle_spends_10_to_60_seconds_on_the_network() -> None:
+    camera, network, clock = powered()
+    start = at(9, 0)
+    network_s = camera.retained.slept_at - start - 2.944
+    assert 10 <= network_s <= 60
+    assert network.published[0]["awake_ms"] >= 10_000

@@ -5,7 +5,8 @@ The word list lives outside the repository (--words, $QUIETSHELF_LEAK_WORDS_FILE
 ~/.config/quietshelf/leak-words.txt): one term per line, '#' starts a comment, matching is
 case-insensitive, and a line 're:<regex>' is a regular expression. Whitespace inside a term
 matches any run of whitespace, '_' or '-'; a term that starts or ends with a letter only
-matches when the neighbouring character is not a letter (so zorblat_x and zorblat2 match).
+matches when the neighbouring character is not a letter (so zorblat_x and zorblat2 match), and
+one that starts or ends with a digit only when no letter or digit touches that end.
 Hits print as `path:line: matched <first letter>…(<length>)`, so logs never contain a term.
 
 Secret-shape patterns always run, with or without a word list. scripts/leak_allow.txt lists
@@ -69,10 +70,16 @@ class CannotCheck(Exception):
 def compile_term(line: str) -> re.Pattern[str]:
     parts = [re.escape(part) for part in line.split()]
     body = r"[\s_-]+".join(parts)
-    # A term is matched as a whole word: no letter or digit may touch either end, so an
-    # identifier such as a device code is not found inside a longer hex string or another code.
-    left = r"(?<![A-Za-z0-9])" if line[0].isalnum() else ""
-    right = r"(?![A-Za-z0-9])" if line[-1].isalnum() else ""
+
+    # An end that is a letter may not touch another letter, so a name is found beside digits
+    # (zorblat2). An end that is a digit may not touch a letter or a digit, so an identifier such
+    # as a device code is not found inside a longer hex string or another code.
+    def bound(c: str) -> str:
+        return "[A-Za-z0-9]" if c.isdigit() else "[A-Za-z]" if c.isalpha() else ""
+
+    left, right = bound(line[0]), bound(line[-1])
+    left = f"(?<!{left})" if left else ""
+    right = f"(?!{right})" if right else ""
     return re.compile(left + body + right, re.IGNORECASE)
 
 

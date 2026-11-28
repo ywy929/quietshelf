@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from quietshelf.camera.battery import Battery
 from quietshelf.camera.scheduler import (
+    ALARM,
     MOTION,
     Retained,
     Sleep,
@@ -29,6 +30,16 @@ BLIP_S = 0.3
 JOIN_TIMEOUT_S = 30.0
 TIME_TIMEOUT_S = 20.0
 WAITS_S = (2, 4, 8, 16)  # between the five attempts
+# What each network call costs on the device, which opens a fresh TLS session every time: the
+# signed request, the frame sent in 4 KB pieces, and the broker's connect and publish. With a
+# 4 s join they put a good cycle's network phase inside the measured 10–60 s.
+MINT_S, PUT_S, PUBLISH_S = 2.0, 3.5, 2.0
+MIN_FRAME_BYTES = 1000
+
+
+def whole_jpeg(frame: bytes) -> bool:
+    """What the firmware took as a valid frame: over 1,000 bytes, with both JPEG markers."""
+    return len(frame) > MIN_FRAME_BYTES and frame[:2] == b"\xff\xd8" and frame[-2:] == b"\xff\xd9"
 
 
 @dataclass(frozen=True)
@@ -94,16 +105,31 @@ class Camera:
 
     def motion(self) -> None:
         now = self.clock()
-        self.run_until(now)
-        if self.powered and self.sleep is not None and self.sleep.motion:
+        self._fire_alarms(now, inclusive=False)
+        if not self.powered or self.sleep is None:
+            return
+        if now < self.retained.slept_at:
+            # Still awake (or a clock gone backwards): the sensor's line is not a wake source
+            # until the chip is asleep again.
+            self._note(now, "motion-ignored")
+            return
+        if self.sleep.alarm_at is not None and self.sleep.alarm_at == now:
+            # Both at once: the scheduler masks the bits, so a cooldown's end is still a blip.
+            self._wake(ALARM | MOTION, now)
+        elif self.sleep.motion:
             self._wake(MOTION, now)
 
     def run_until(self, t: float) -> None:
         """Lets every alarm due by `t` fire, in order."""
+        self._fire_alarms(t, inclusive=True)
+
+    def _fire_alarms(self, t: float, *, inclusive: bool) -> None:
         while (
-            self.sleep is not None and self.sleep.alarm_at is not None and self.sleep.alarm_at <= t
+            self.sleep is not None
+            and self.sleep.alarm_at is not None
+            and (self.sleep.alarm_at < t or (inclusive and self.sleep.alarm_at == t))
         ):
-            self._wake(1, self.sleep.alarm_at)
+            self._wake(ALARM, self.sleep.alarm_at)
 
     # One pass -----------------------------------------------------------------------------
 
@@ -174,6 +200,15 @@ class Camera:
             return
         jpeg = self.scene()
         self._note(now, "captured", trigger=trigger, bytes=len(jpeg))
+        if not whole_jpeg(jpeg):
+            self.battery.awake_local(LOCAL_S)
+            self.retained = self.retained.failed_upload()
+            self.frames_lost += 1
+            self._note(now + LOCAL_S, "cycle-failed", reason="capture")
+            self._go_to_sleep(
+                self._schedule(settings, now + LOCAL_S, reached_upload=False), now + LOCAL_S
+            )
+            return
         sig = signature(jpeg)
         if trigger == "power" and sig is not None:
             self.flash_baseline = sig  # written at power-on only
@@ -218,6 +253,9 @@ class Camera:
             slot = self.network.mint(
                 self.device, now + self.clock_offset + net, trigger, captured_at
             )
+            net += MINT_S
+            if slot is not None:
+                net += PUT_S
             if slot is not None and self.network.put(slot, jpeg):
                 uploaded = True
                 self._note(t + net, "uploaded", key=slot.key)
@@ -236,6 +274,7 @@ class Camera:
             )
             sent = False
             for attempt in range(len(WAITS_S) + 1):
+                net += PUBLISH_S
                 if self.network.publish(telemetry):
                     sent = True
                     break

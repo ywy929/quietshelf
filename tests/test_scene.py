@@ -30,7 +30,7 @@ def test_the_same_seed_gives_the_same_bytes_and_another_seed_does_not() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "tins"), [("stocked", 20), ("one-taken", 19), ("half", 10), ("bare", 0), ("dim", 20)]
+    ("kind", "tins"), [("stocked", 15), ("one-taken", 14), ("half", 8), ("bare", 0), ("dim", 15)]
 )
 def test_the_shelf_has_the_tins_the_scene_says(kind: str, tins: int) -> None:
     assert len(render(kind, seed=2).tins) == tins

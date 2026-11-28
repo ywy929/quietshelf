@@ -66,23 +66,30 @@ def signature(jpeg: bytes) -> Signature | None:
     return Signature(bytes(means), bytes(spreads))
 
 
+def changed_regions(now: Signature, baseline: Signature) -> list[int]:
+    """The regions, numbered row by row from the frame's top left, that moved past either bar."""
+    return [
+        i
+        for i in range(REGIONS)
+        if abs(now.means[i] - baseline.means[i]) > MEAN_BAR
+        or abs(now.spreads[i] - baseline.spreads[i]) > SPREAD_BAR
+    ]
+
+
 def compare(now: Signature, baseline: Signature, *, last_changed: bool) -> Reading:
-    changed_regions = 0
+    moved = len(changed_regions(now, baseline))
     strongest, strongest_region = 0, 0
     for i in range(REGIONS):
         d_mean = abs(now.means[i] - baseline.means[i])
-        d_spread = abs(now.spreads[i] - baseline.spreads[i])
-        if d_mean > MEAN_BAR or d_spread > SPREAD_BAR:
-            changed_regions += 1
         if d_mean > strongest:
             strongest, strongest_region = d_mean, i
-    occluded = changed_regions > OCCLUDED_ABOVE * REGIONS
+    occluded = moved > OCCLUDED_ABOVE * REGIONS
     # Ruling: an occluded frame keeps the last state. Someone standing in front of an emptied
     # shelf has not restocked it.
-    changed = last_changed if occluded else changed_regions > 0
+    changed = last_changed if occluded else moved > 0
     return Reading(
         changed=changed,
-        regions=changed_regions,
+        regions=moved,
         occluded=occluded,
         strongest=strongest,
         strongest_region=strongest_region,

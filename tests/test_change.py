@@ -1,6 +1,6 @@
 import pytest
 
-from quietshelf.change import REGIONS, Signature, compare, signature
+from quietshelf.change import COLS, REGIONS, ROWS, Signature, changed_regions, compare, signature
 from quietshelf.scene import render
 
 
@@ -75,10 +75,32 @@ def test_the_shelf_as_stocked_is_unchanged() -> None:
     assert (r.changed, r.occluded, r.regions) == (False, False, 0)
 
 
-def test_one_tin_taken_changes_a_few_regions() -> None:
-    r = reading_for("one-taken")
-    assert r.changed and not r.occluded
-    assert 1 <= r.regions <= 12
+def regions_touched(box: tuple[int, int, int, int]) -> tuple[set[int], set[int]]:
+    """The grid regions a raw-frame box touches at all, and those it covers whole."""
+    x0, y0, x1, y1 = box
+    touched, whole = set(), set()
+    for row in range(ROWS):
+        for col in range(COLS):
+            rx0, ry0, rx1, ry1 = col * 120, row * 90, (col + 1) * 120, (row + 1) * 90
+            if rx0 < x1 and x0 < rx1 and ry0 < y1 and y0 < ry1:
+                touched.add(row * COLS + col)
+                if x0 <= rx0 and rx1 <= x1 and y0 <= ry0 and ry1 <= y1:
+                    whole.add(row * COLS + col)
+    return touched, whole
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_one_tin_taken_changes_exactly_the_regions_it_covered(seed: int) -> None:
+    stocked, taken = render("stocked", seed=seed), render("one-taken", seed=seed)
+    (gone,) = set(stocked.tins) - set(taken.tins)
+    touched, whole = regions_touched(gone)
+    base, now = signature(stocked.jpeg), signature(taken.jpeg)
+    assert base is not None and now is not None
+    moved = set(changed_regions(now, base))
+    assert whole <= moved <= touched
+    assert len(moved) >= 2
+    r = compare(now, base, last_changed=False)
+    assert r.changed and not r.occluded and r.regions == len(moved)
 
 
 @pytest.mark.parametrize("kind", ["half", "person-passing"])
@@ -87,12 +109,13 @@ def test_these_scenes_read_as_changed_not_occluded(kind: str) -> None:
     assert r.changed and not r.occluded
 
 
-def test_a_shelf_emptied_all_at_once_reads_as_occluded() -> None:
-    # The tins fill most of the frame, so emptying every one changes more than 60% of regions:
-    # the device's check cannot tell bare from blocked. The cloud's verdict can, which is why
-    # the check is only a label.
-    r = reading_for("bare")
-    assert r.occluded and r.regions > 116
+@pytest.mark.parametrize("seed", range(20))
+def test_a_shelf_emptied_all_at_once_reads_as_changed_well_clear_of_occluded(seed: int) -> None:
+    # With four shelves the tins filled so much of the frame that emptying them sat right on the
+    # 60% line, occluded for some seeds and not others; an occluded frame keeps the last state,
+    # so the emptied shelf would never have raised the flip flag. Three shelves keep it clear.
+    r = reading_for("bare", seed=seed)
+    assert r.changed and not r.occluded and r.regions <= 100
 
 
 @pytest.mark.parametrize("kind", ["person", "blocked"])

@@ -1,4 +1,4 @@
-"""The shelf the camera sees: four shelves of tins in an invented corner shop, drawn upright and
+"""The shelf the camera sees: three shelves of tins in an invented corner shop, drawn upright and
 then turned 90° clockwise, as the camera's mount turns it. People are drawn as simple figures
 with heads, so the pipeline has faces to mask and the tests have their true positions.
 
@@ -41,7 +41,9 @@ TIN_COLOURS = [
     (200, 90, 30),
 ]
 TIN_W, TIN_H = 180, 240  # big enough to own a whole 120×90 region however they fall
-SHELVES, PER_SHELF = 4, 5
+# Three shelves, not four: with four the tins filled so much of the frame that an emptied shelf
+# sat on the change check's 60% line and read as occluded for some seeds.
+SHELVES, PER_SHELF = 3, 5
 
 
 @dataclass(frozen=True)
