@@ -5,11 +5,20 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 
+@dataclass(frozen=True)
+class Listed:
+    key: str
+    modified: float
+    captured_at: float | None = None  # from the masked frame's own metadata
+
+
 class Bucket(Protocol):
-    def listing(self, prefix: str) -> list[tuple[str, float]]: ...
+    def listing(self, prefix: str) -> list[Listed]: ...
+    def folders(self, prefix: str) -> list[str]: ...
     def read(self, key: str) -> bytes | None: ...
     def sign(self, key: str, seconds: int) -> str: ...
 

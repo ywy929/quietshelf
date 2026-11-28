@@ -34,7 +34,7 @@ export function App() {
     <div className="page">
       <header className="masthead">
         <h1>Larder &amp; Loaf</h1>
-        <p>Is the shelf stocked? One look, with every face covered.</p>
+        <p>Is the shelf stocked? One look, with the faces the pipeline finds covered.</p>
       </header>
       {down && (
         <p className="banner" role="alert">

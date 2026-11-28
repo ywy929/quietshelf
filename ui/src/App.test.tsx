@@ -9,7 +9,7 @@ function camera(over: Partial<Camera> = {}): Camera {
     device: "cam-harbour-1",
     quiet_since: null,
     reading: { captured_at: NOW / 1000 - 120, trigger: "timer", firmware: "qs-1.0", battery_mv: 4100, battery_pct: 88.5, rssi: -64, cooldown_s: 900, tick_s: 3600, upload_failures: 0, telemetry_failures: 0, boots: 4, changed: false, flip: false, occluded: false, regions: 0 },
-    snapshot: { key: "redacted/cam-harbour-1/20261129/a.jpg", image_url: "http://127.0.0.1:8560/shelf/a.jpg", verdict_url: "v", verdict: { key: "k", state: "stocked", bare_pct: 11, confidence: 0.9, sentence: "About 11% of the shelf shows the wall.", processed_at: "2026-11-29T08:59:00Z" } },
+    snapshot: { key: "redacted/cam-harbour-1/20261129/a.jpg", captured_at: NOW / 1000 - 120, image_url: "http://127.0.0.1:8560/shelf/a.jpg", verdict_url: "v", verdict: { key: "k", state: "stocked", bare_pct: 11, confidence: 0.9, sentence: "About 11% of the shelf shows the wall.", processed_at: "2026-11-29T08:59:00Z" } },
     ...over,
   };
 }
@@ -55,4 +55,12 @@ test("a camera with no picture yet says it is waiting for one", async () => {
   stubFetch([camera({ snapshot: null })]);
   render(<App />);
   expect(await screen.findByText(/no picture yet/i)).toBeInTheDocument();
+});
+
+
+test("the masthead does not promise that every face is covered", async () => {
+  stubFetch([camera()]);
+  render(<App />);
+  await screen.findByText("Stocked");
+  expect(document.body.textContent).not.toMatch(/every face/i);
 });

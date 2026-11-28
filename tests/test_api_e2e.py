@@ -34,7 +34,7 @@ def test_a_signed_link_fetches_the_masked_frame_for_sixty_seconds(minio: Any) ->
     import io
 
     client.put_object(BUCKET, key, io.BytesIO(b"masked"), 6, content_type="image/jpeg")
-    assert key in [k for k, _ in bucket.listing("redacted/cam-harbour-1/")]
+    assert key in [i.key for i in bucket.listing("redacted/cam-harbour-1/")]
     link = bucket.sign(key, 60)
     assert parse_qs(urlparse(link).query)["X-Amz-Expires"] == ["60"]
     got = httpx.get(link)
@@ -62,3 +62,23 @@ def test_readings_come_back_latest_first(database: str) -> None:
     ]
     assert readings.latest("cam-nobody") is None
     json.dumps(latest)  # the API returns it as it is
+
+
+@pytest.mark.e2e
+def test_the_bucket_lists_day_folders_and_reads_the_capture_time(minio: Any) -> None:
+    import io
+
+    client, _, _ = minio
+    bucket = MinioBucket(client, client, BUCKET)
+    key = "redacted/cam-folders/20261127/" + "c" * 32 + ".jpg"
+    client.put_object(
+        BUCKET,
+        key,
+        io.BytesIO(b"masked"),
+        6,
+        content_type="image/jpeg",
+        metadata={"captured-at": "1800000000"},
+    )
+    assert bucket.folders("redacted/cam-folders/") == ["redacted/cam-folders/20261127/"]
+    (listed,) = bucket.listing("redacted/cam-folders/20261127/")
+    assert (listed.key, listed.captured_at) == (key, 1_800_000_000.0)

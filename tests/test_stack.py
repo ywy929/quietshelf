@@ -95,3 +95,29 @@ def test_a_scene_change_and_a_wave_make_a_new_judged_frame() -> None:
     else:
         pytest.fail("no new partial verdict in 90 s")
     httpx.post(f"{PAGES}/camera/scene", json={"kind": "stocked"}, timeout=5)
+
+
+@pytest.mark.filterwarnings("ignore:datetime.datetime.utcnow:DeprecationWarning")
+def test_a_genuinely_signed_quarantine_or_poison_link_is_not_found_at_the_pages() -> None:
+    # Signed with the demo stack's own store credentials, as a leaked key or a broker bug would
+    # sign them: nginx must refuse them before the store could honour the signature.
+    from datetime import timedelta
+
+    from minio import Minio
+
+    signer = Minio(
+        "127.0.0.1:8560",
+        access_key="quietshelf",
+        secret_key="quietshelf-local",  # noqa: S106 - the demo stack's published default
+        secure=False,
+        region="us-east-1",
+    )
+    for key in [
+        "quarantine/cam-harbour-1/20261129/" + "a" * 32 + ".jpg",
+        "quarantine/poison/cam-harbour-1/20261129/" + "a" * 32 + ".jpg",
+    ]:
+        link = urlsplit(signer.presigned_get_object("shelf", key, expires=timedelta(seconds=60)))
+        conn = http.client.HTTPConnection("127.0.0.1", 8560, timeout=5)
+        conn.request("GET", f"{link.path}?{link.query}")
+        assert conn.getresponse().status == 404, key
+        conn.close()

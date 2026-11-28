@@ -19,6 +19,7 @@ export function MaskedImage({ src, alt, onRefresh }: { src: string; alt: string;
       setFailed(true);
       return;
     }
+    if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setTries((t) => t + 1);
       onRefresh();

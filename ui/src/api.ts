@@ -7,7 +7,13 @@ export type VerdictFile = {
   processed_at: string;
 };
 
-export type Snapshot = { key: string; image_url: string; verdict_url: string; verdict: VerdictFile | null };
+export type Snapshot = {
+  key: string;
+  captured_at: number | null;
+  image_url: string;
+  verdict_url: string;
+  verdict: VerdictFile | null;
+};
 
 export type Reading = {
   captured_at: number;

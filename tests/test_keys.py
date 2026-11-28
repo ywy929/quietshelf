@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from quietshelf.ingest.keys import KeyFolder
 
 from quietshelf.camera.service import device_key
+from quietshelf.ingest.keys import KeyFolder
 
 
 def pub_bytes(key: Ed25519PrivateKey) -> bytes:

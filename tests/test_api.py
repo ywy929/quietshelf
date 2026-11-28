@@ -9,7 +9,7 @@ from web import TestClient
 
 from quietshelf.api.app import create_app
 from quietshelf.api.broker import Broker
-from quietshelf.api.verdicts import VerdictCache
+from quietshelf.api.verdicts import Listed, VerdictCache
 
 NOW = datetime(2026, 11, 29, 9, 0, tzinfo=UTC).timestamp()
 A = "0" * 32 + ".jpg"
@@ -32,14 +32,32 @@ def verdict(key: str, state: str = "stocked", at: str = "2026-11-29T08:59:00Z") 
 @dataclass
 class FakeBucket:
     objects: dict[str, tuple[bytes, float]] = field(default_factory=dict)
+    captured: dict[str, float] = field(default_factory=dict)
+    listings: list[str] = field(default_factory=list)
     signed: list[tuple[str, int]] = field(default_factory=list)
     reads: list[str] = field(default_factory=list)
     down: bool = False
 
-    def listing(self, prefix: str) -> list[tuple[str, float]]:
+    def listing(self, prefix: str) -> list[Listed]:
         if self.down:
             raise ConnectionError("the store is unreachable")
-        return [(k, t) for k, (_, t) in self.objects.items() if k.startswith(prefix)]
+        self.listings.append(prefix)
+        return [
+            Listed(k, t, self.captured.get(k))
+            for k, (_, t) in self.objects.items()
+            if k.startswith(prefix)
+        ]
+
+    def folders(self, prefix: str) -> list[str]:
+        if self.down:
+            raise ConnectionError("the store is unreachable")
+        return sorted(
+            {
+                prefix + k[len(prefix) :].split("/")[0] + "/"
+                for k in self.objects
+                if k.startswith(prefix) and "/" in k[len(prefix) :]
+            }
+        )
 
     def read(self, key: str) -> bytes | None:
         self.reads.append(key)
@@ -212,3 +230,39 @@ def test_each_verdict_file_is_read_once() -> None:
     for _ in range(3):
         c.get("/api/cameras/cam-harbour-1/timeline?hours=48")
     assert bucket.reads.count(f"redacted/cam-harbour-1/20261128/{A}.verdict.json") == 1
+
+
+def test_the_latest_snapshot_lists_only_the_newest_days() -> None:
+    c, bucket, _ = rig()
+    for day in ("20261101", "20261102", "20261103"):
+        bucket.objects[f"redacted/cam-harbour-1/{day}/{'e' * 32}.jpg"] = (b"jpeg", NOW - 90 * 86400)
+    c.get("/api/cameras/cam-harbour-1/snapshot")
+    assert bucket.listings == [
+        "redacted/cam-harbour-1/20261129/",
+        "redacted/cam-harbour-1/20261128/",
+    ]
+
+
+def test_the_latest_snapshot_is_the_last_captured_not_the_last_written() -> None:
+    # A frame retried by the sweep is written after a newer one; it must not replace it.
+    c, bucket, _ = rig()
+    older = f"redacted/cam-harbour-1/20261129/{'f' * 32}.jpg"
+    newer = f"redacted/cam-harbour-1/20261129/{B}"
+    bucket.objects[older] = (b"jpeg", NOW - 10)
+    bucket.captured.update({older: NOW - 400, newer: NOW - 100})
+    body = c.get("/api/cameras/cam-harbour-1/snapshot").json()
+    assert (body["key"], body["captured_at"]) == (newer, NOW - 100)
+
+
+@pytest.mark.parametrize(
+    ("day", "name"), [("20261128\n", A), ("20261128", A + "\n"), ("٢٠٢٦١١٢٨", A)]
+)
+def test_a_name_is_checked_whole_and_in_ascii_before_anything_is_listed(
+    day: str, name: str
+) -> None:
+    c, bucket, _ = rig()
+    from quietshelf.api.broker import Broker
+
+    broker = Broker(bucket, {"cam-harbour-1"}, VerdictCache(bucket))
+    assert broker.snapshot("cam-harbour-1", day, name) is None
+    assert bucket.listings == [] and bucket.signed == []

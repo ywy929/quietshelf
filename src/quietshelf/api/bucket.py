@@ -10,6 +10,8 @@ from datetime import timedelta
 from minio import Minio
 from minio.error import S3Error
 
+from quietshelf.api.verdicts import Listed
+
 
 class MinioBucket:
     def __init__(self, client: Minio, signer: Minio, bucket: str) -> None:
@@ -17,11 +19,37 @@ class MinioBucket:
         self._signer = signer
         self._bucket = bucket
 
-    def listing(self, prefix: str) -> list[tuple[str, float]]:
+    def listing(self, prefix: str) -> list[Listed]:
+        out = []
+        with warnings.catch_warnings():
+            # The client library's own XML parsing of user metadata warns; not ours to fix.
+            warnings.filterwarnings(
+                "ignore", "Testing an element's truth value", DeprecationWarning
+            )
+            objects = list(
+                self._client.list_objects(
+                    self._bucket, prefix=prefix, recursive=True, include_user_meta=True
+                )
+            )
+        for o in objects:
+            if not o.object_name or not o.last_modified:
+                continue
+            meta = {k.lower(): v for k, v in (o.metadata or {}).items()}
+            captured = str(meta.get("x-amz-meta-captured-at", ""))
+            out.append(
+                Listed(
+                    o.object_name,
+                    o.last_modified.timestamp(),
+                    float(captured) if captured.isascii() and captured.isdigit() else None,
+                )
+            )
+        return out
+
+    def folders(self, prefix: str) -> list[str]:
         return [
-            (o.object_name, o.last_modified.timestamp())
-            for o in self._client.list_objects(self._bucket, prefix=prefix, recursive=True)
-            if o.object_name and o.last_modified
+            o.object_name
+            for o in self._client.list_objects(self._bucket, prefix=prefix, recursive=False)
+            if o.object_name and o.is_dir
         ]
 
     def read(self, key: str) -> bytes | None:

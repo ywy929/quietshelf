@@ -6,6 +6,7 @@
   --line: #e4ddd3;
   --stocked: #2f7a4b;
   --partial: #b7791f;
+  --partial-text: #8a5a12;
   --empty: #b3412f;
   --error: #7a746c;
   --accent: #1f5f8b;
@@ -21,6 +22,7 @@
     --line: #36312c;
     --stocked: #5fbf83;
     --partial: #e0a64a;
+    --partial-text: #e0a64a;
     --empty: #e7735f;
     --error: #8f877d;
     --accent: #6fb0de;
@@ -61,9 +63,12 @@ body {
 .state-partial .state { color: var(--partial); }
 .state-empty { border-color: var(--empty); }
 .state-empty .state { color: var(--empty); }
-.dimmed { opacity: 0.55; border-color: var(--error); }
+/* Dimmed by colour, not opacity: faded text fell below AA contrast. */
+.dimmed { border-color: var(--error); }
+.dimmed .state, .dimmed .sentence { color: var(--muted); }
 .judging .state { color: var(--muted); }
-.note { color: var(--partial); margin: 0 0 12px; }
+.note { color: var(--partial-text); margin: 0 0 12px; }
+.taken { color: var(--muted); margin: 0 0 8px; font-size: 0.9rem; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
 .tile-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }

@@ -11,10 +11,12 @@ import re
 from collections.abc import Collection
 from typing import Any
 
-from quietshelf.api.verdicts import Bucket, VerdictCache
+from quietshelf.api.verdicts import Bucket, Listed, VerdictCache
 
-DAY = re.compile(r"^\d{8}$")
-NAME = re.compile(r"^[0-9a-f]{32}\.jpg$")
+# Checked whole and in ASCII: "$" alone lets a trailing newline through, "\d" other digits.
+DAY = re.compile(r"[0-9]{8}", re.ASCII)
+NAME = re.compile(r"[0-9a-f]{32}\.jpg", re.ASCII)
+NEWEST_DAYS = 2  # a frame captured just before midnight may land in yesterday's folder
 LINK_S = 60
 
 
@@ -24,12 +26,20 @@ class Broker:
         self.devices = set(devices)
         self.verdicts = verdicts
 
-    def images(self, device: str) -> list[tuple[str, float]]:
+    def images(self, device: str) -> list[Listed]:
+        """Masked frames from the newest day folders only: the zone keeps every day's frames,
+        and listing all of them on every poll grows without end."""
+        root = f"redacted/{device}/"
+        days = sorted(
+            (f for f in self.bucket.folders(root) if DAY.fullmatch(f[len(root) :].rstrip("/"))),
+            reverse=True,
+        )[:NEWEST_DAYS]
         out = []
-        for key, modified in self.bucket.listing(f"redacted/{device}/"):
-            parts = key.split("/")
-            if len(parts) == 4 and DAY.match(parts[2]) and NAME.match(parts[3]):
-                out.append((key, modified))
+        for day in days:
+            for item in self.bucket.listing(day):
+                parts = item.key.split("/")
+                if len(parts) == 4 and DAY.fullmatch(parts[2]) and NAME.fullmatch(parts[3]):
+                    out.append(item)
         return out
 
     def snapshot(
@@ -41,15 +51,21 @@ class Broker:
             images = self.images(device)
             if not images:
                 return None
-            key = max(images, key=lambda kv: (kv[1], kv[0]))[0]
+            # The last captured, not the last written: a frame retried later by the sweep is
+            # written after newer ones.
+            chosen = max(images, key=lambda i: (i.captured_at or i.modified, i.modified, i.key))
         else:
-            if day is None or name is None or not DAY.match(day) or not NAME.match(name):
+            if day is None or name is None or not DAY.fullmatch(day) or not NAME.fullmatch(name):
                 return None
             key = f"redacted/{device}/{day}/{name}"
-            if key not in {k for k, _ in self.bucket.listing(f"redacted/{device}/{day}/")}:
+            found = [i for i in self.bucket.listing(f"redacted/{device}/{day}/") if i.key == key]
+            if not found:
                 return None
+            chosen = found[0]
+        key = chosen.key
         return {
             "key": key,
+            "captured_at": chosen.captured_at,
             "image_url": self.bucket.sign(key, LINK_S),
             "verdict_url": self.bucket.sign(f"{key}.verdict.json", LINK_S),
             "verdict": self.verdicts.get(f"{key}.verdict.json"),
@@ -64,9 +80,9 @@ class Broker:
             day += timedelta(days=1)
         out = []
         for d in sorted(days):
-            for key, _ in self.bucket.listing(f"redacted/{device}/{d}/"):
-                if key.endswith(".verdict.json"):
-                    body = self.verdicts.get(key)
+            for item in self.bucket.listing(f"redacted/{device}/{d}/"):
+                if item.key.endswith(".verdict.json"):
+                    body = self.verdicts.get(item.key)
                     if body is not None:
                         out.append(body)
         return out

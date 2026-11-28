@@ -17,6 +17,13 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
+/** The same frame with the same verdict, whatever link it came with: every poll parses fresh
+ * objects and signs a fresh link, so identity says nothing. */
+function sameFrame(a: Snapshot | null, b: Snapshot | null): boolean {
+  if (a === null || b === null) return false;
+  return a.key === b.key && a.verdict?.processed_at === b.verdict?.processed_at && a.verdict?.state === b.verdict?.state;
+}
+
 export function Card({ camera }: { camera: Camera }) {
   const [fresh, setFresh] = useState<Snapshot | null>(null);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
@@ -24,7 +31,7 @@ export function Card({ camera }: { camera: Camera }) {
   // A new link arrives on every poll; the picture changes only when the frame does.
   const [shown, setShown] = useState<Snapshot | null>(polled);
   useEffect(() => {
-    setShown((old) => (polled === null || old?.key !== polled.key || old.verdict !== polled.verdict ? polled : old));
+    setShown((old) => (sameFrame(old, polled) ? old : polled));
   }, [polled]);
   useEffect(() => {
     if (fresh) setShown(fresh);
@@ -55,14 +62,16 @@ export function Card({ camera }: { camera: Camera }) {
       <div className="body">
         {snap ? (
           <MaskedImage
+            key={snap.key}
             src={snap.image_url}
-            alt={`The shelf at ${place}, with any faces covered`}
+            alt={`The shelf at ${place}; faces the pipeline found are covered`}
             onRefresh={() => fetchSnapshot(camera.device).then(setFresh).catch(() => undefined)}
           />
         ) : (
           <div className="picture empty-picture">No picture yet; the camera sends one when it wakes.</div>
         )}
         <div className="side">
+          {snap?.captured_at != null && <p className="taken">{`Picture taken ${clock(snap.captured_at)}`}</p>}
           {snap && <Verdict verdict={snap.verdict} />}
           {r?.occluded && <p className="note">The last frame had something in front of the lens.</p>}
           {r && (
