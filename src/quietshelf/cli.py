@@ -141,7 +141,7 @@ def pipeline() -> None:
     from quietshelf.pipeline.process import Pipeline
     from quietshelf.pipeline.service import Sweeper, create_app, set_up_bucket
     from quietshelf.pipeline.store import MinioStore
-    from quietshelf.pipeline.vision import LocalEstimator
+    from quietshelf.pipeline.vision import LocalEstimator, Vision
 
     devices = load_devices(_env("QUIETSHELF_DEVICES", '{"cam-harbour-1": 270}'))
     token = _env("QUIETSHELF_PIPELINE_TOKEN", "")
@@ -150,7 +150,13 @@ def pipeline() -> None:
     client = _minio()
     bucket = _env("QUIETSHELF_BUCKET", "shelf")
     store = MinioStore(client, bucket)
-    work = Pipeline(store, devices, SceneDetector(), LocalEstimator())
+    vision: Vision = LocalEstimator()
+    if os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        from quietshelf.pipeline.claude import ClaudeVision
+
+        vision = ClaudeVision()  # only the masked frame is ever sent
+    logging.getLogger("quietshelf").info("The vision step is %s.", vision.name)
+    work = Pipeline(store, devices, SceneDetector(), vision)
     app = create_app(work, devices, token)
     stop = threading.Event()
 

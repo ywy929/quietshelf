@@ -62,6 +62,9 @@ services:
       QUIETSHELF_STORE: minio:9000
       QUIETSHELF_DEVICES: '{"cam-harbour-1": 270}'
       QUIETSHELF_PIPELINE_TOKEN: harbour-street-pipeline-token
+      # Set on the host to judge with Claude instead of the local estimator; only the masked
+      # frame is sent. Unset, nothing leaves the machine.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:
       - minio
     restart: unless-stopped

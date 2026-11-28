@@ -11,10 +11,10 @@ ENV UV_LINK_MODE=copy \
 WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --extra claude --no-install-project
 
 COPY src ./src
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --extra claude
 
 RUN useradd --system --no-create-home quietshelf && mkdir /data /keys /camera-keys && chown quietshelf:quietshelf /data /keys /camera-keys
 USER quietshelf
