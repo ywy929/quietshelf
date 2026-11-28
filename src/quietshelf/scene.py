@@ -23,6 +23,8 @@ KINDS = (
     "bare",
     "person",
     "person-passing",
+    "person-leaning",  # head on its side: the detector misses it
+    "person-edge",  # head half out of frame: the detector misses it
     "dim",
     "blocked",
     "no-shelf",
@@ -86,13 +88,24 @@ def _draw_tin(draw: ImageDraw.ImageDraw, box: Box, colour: tuple[int, int, int])
     draw.rectangle((x0, y0, x1, y0 + 12), fill=(190, 190, 196))
 
 
-def _draw_person(draw: ImageDraw.ImageDraw, body: Box, head: Box) -> None:
+def _draw_person(
+    draw: ImageDraw.ImageDraw, body: Box, head: Box, *, sideways: bool = False
+) -> None:
     draw.rectangle(body, fill=CLOTHES)
     draw.ellipse(head, fill=SKIN)
     hx0, hy0, hx1, hy1 = head
     w, h = hx1 - hx0, hy1 - hy0
+    if sideways:  # the face turned a quarter: eyes one above the other
+        for ey in (hy0 + h * 0.3, hy0 + h * 0.7):
+            draw.ellipse((hx0 + w * 0.38, ey - h * 0.06, hx0 + w * 0.46, ey + h * 0.06), fill=EYES)
+        return
     for ex in (hx0 + w * 0.3, hx0 + w * 0.7):
         draw.ellipse((ex - w * 0.06, hy0 + h * 0.38, ex + w * 0.06, hy0 + h * 0.46), fill=EYES)
+
+
+def _clip(box: Box) -> Box:
+    x0, y0, x1, y1 = box
+    return (max(0, x0), max(0, y0), min(UPRIGHT[0], x1), min(UPRIGHT[1], y1))
 
 
 def _jitter(colour: tuple[int, int, int], rng: random.Random) -> tuple[int, int, int]:
@@ -116,6 +129,10 @@ def render(kind: str, seed: int = 0) -> Scene:
     elif kind in ("bare", "no-shelf", "blocked"):
         tins = []
     heads: list[Box] = []
+    # Where a person stands varies with the seed, from its own generator so the shelf's colours
+    # and the tin taken stay as they were.
+    place = random.Random(seed * 7919 + 1)
+    dx, dy = place.randint(-40, 40), place.randint(0, 40)
     if kind == "blocked":
         draw.rectangle((0, 0, *UPRIGHT), fill=(26, 26, 30))
     else:
@@ -125,13 +142,21 @@ def render(kind: str, seed: int = 0) -> Scene:
         for i in tins:
             _draw_tin(draw, boxes[i], colours[i])
         if kind == "person":
-            head = (390, 40, 690, 400)
-            _draw_person(draw, (90, 400, 990, UPRIGHT[1]), head)
+            head = (390 + dx, dy, 690 + dx, 360 + dy)
+            _draw_person(draw, (90 + dx, 360 + dy, 990 + dx, UPRIGHT[1]), head)
             heads.append(head)
         elif kind == "person-passing":
-            head = (50, 590, 220, 800)
-            _draw_person(draw, (0, 800, 260, UPRIGHT[1]), head)
+            head = (50 + abs(dx), 590 + dy, 220 + abs(dx), 800 + dy)
+            _draw_person(draw, (abs(dx), 800 + dy, 260 + abs(dx), UPRIGHT[1]), head)
             heads.append(head)
+        elif kind == "person-leaning":
+            head = (420 + dx, 560 + dy, 680 + dx, 780 + dy)
+            _draw_person(draw, (300 + dx, 780 + dy, 800 + dx, UPRIGHT[1]), head, sideways=True)
+            heads.append(head)
+        elif kind == "person-edge":
+            head = (-140, 600 + dy, 90, 810 + dy)  # more than half out: one eye shows
+            _draw_person(draw, (0, 810 + dy, 150, UPRIGHT[1]), head)
+            heads.append(_clip(head))
     if kind == "dim":
         image = image.point(lambda v: int(v * 0.55))
     raw = image.rotate(-90, expand=True)
