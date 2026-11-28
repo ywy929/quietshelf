@@ -125,7 +125,7 @@ def camera() -> None:
     floor.start()
     try:
         uvicorn.run(
-            create_app(floor),
+            create_app(floor, floor_on=_env("QUIETSHELF_FLOOR", "on") != "off"),
             host=_env("QUIETSHELF_BIND", "0.0.0.0"),  # noqa: S104
             port=8520,
             log_level="warning",

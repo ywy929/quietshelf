@@ -23,6 +23,18 @@ from quietshelf.camera.device import Slot
 from quietshelf.settings import Settings
 from quietshelf.telemetry import sign
 
+# The faults the original's notes name (§11.5), each switched on from the floor.
+FAULTS = (
+    "ap-down",  # joins time out after 30 s
+    "cold-gateway",  # the first slot after each join fails once
+    "lost-reply",  # the next upload arrives, but its reply is lost (one shot)
+    "telemetry-down",  # every publish fails
+    "time-down",  # time servers do not answer
+    "bad-secret",  # the camera signs with the wrong secret
+    "looping",  # a looping firmware asks for each slot eleven times
+)
+LOOPS = 11
+
 
 class RealNetwork:
     def __init__(
@@ -34,6 +46,7 @@ class RealNetwork:
         key: Ed25519PrivateKey,
         *,
         publish_wait_s: float = 5.0,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.device = device
         self._secret = secret.strip().encode()
@@ -44,7 +57,9 @@ class RealNetwork:
         self.join_s = 4.0
         self.time_ok = True
         self.rssi = -61
-        self._http = httpx.Client(timeout=5.0)
+        self.faults: set[str] = set()
+        self._cold = False
+        self._http = httpx.Client(timeout=5.0, transport=transport)
         self._mqtt = mqtt.Client(CallbackAPIVersion.VERSION2, client_id=f"camera-{device}")
         self._mqtt.reconnect_delay_set(1, 10)
         self._mqtt.connect_async(*broker, keepalive=30)
@@ -55,27 +70,44 @@ class RealNetwork:
         self._mqtt.disconnect()
         self._http.close()
 
+    def set_fault(self, name: str, on: bool) -> None:
+        if name not in FAULTS:
+            raise ValueError(f"There is no fault called {name}.")
+        if on:
+            self.faults.add(name)
+        else:
+            self.faults.discard(name)
+
     def join(self, settings: Settings) -> float | None:
-        return self.join_s if self.ap_up else None
+        if not self.ap_up or "ap-down" in self.faults:
+            return None
+        self._cold = "cold-gateway" in self.faults
+        return self.join_s
 
     def sync_time(self) -> bool:
-        return self.time_ok
+        return self.time_ok and "time-down" not in self.faults
 
     def mint(self, device: str, at: float, trigger: str, captured_at: int) -> Slot | None:
-        t, nonce = str(int(at)), uuid.uuid4().hex
-        message = f"{device}\n{t}\n{nonce}\nimage/jpeg".encode()
-        headers = {
-            "X-Device": device,
-            "X-Time": t,
-            "X-Nonce": nonce,
-            "X-Signature": hmac.new(self._secret, message, hashlib.sha256).hexdigest(),
-        }
-        body = {"content_type": "image/jpeg", "trigger": trigger, "captured_at": str(captured_at)}
-        try:
-            reply = self._http.post(f"{self._upload}/v1/slots", json=body, headers=headers)
-        except httpx.HTTPError:
+        if self._cold:
+            self._cold = False  # a gateway's cold start: the first request after a join fails
             return None
-        if reply.status_code != 200:
+        secret = self._secret + (b"-wrong" if "bad-secret" in self.faults else b"")
+        body = {"content_type": "image/jpeg", "trigger": trigger, "captured_at": str(captured_at)}
+        reply: httpx.Response | None = None
+        for _ in range(LOOPS if "looping" in self.faults else 1):
+            t, nonce = str(int(at)), uuid.uuid4().hex
+            message = f"{device}\n{t}\n{nonce}\nimage/jpeg".encode()
+            headers = {
+                "X-Device": device,
+                "X-Time": t,
+                "X-Nonce": nonce,
+                "X-Signature": hmac.new(secret, message, hashlib.sha256).hexdigest(),
+            }
+            try:
+                reply = self._http.post(f"{self._upload}/v1/slots", json=body, headers=headers)
+            except httpx.HTTPError:
+                return None
+        if reply is None or reply.status_code != 200:
             return None
         got: dict[str, Any] = reply.json()
         return Slot(url=got["url"], key=got["key"], fields=tuple(got["fields"].items()))
@@ -87,9 +119,14 @@ class RealNetwork:
             )
         except httpx.HTTPError:
             return False
+        if "lost-reply" in self.faults:
+            self.faults.discard("lost-reply")  # it arrived; the camera never hears so
+            return False
         return reply.status_code in (200, 201, 204)
 
     def publish(self, telemetry: dict[str, Any]) -> bool:
+        if "telemetry-down" in self.faults:
+            return False
         # The camera's own retry waits are only accounted, not slept, so wait here, up to the
         # limit, for a connection that is still being made.
         deadline = time.monotonic() + self._wait

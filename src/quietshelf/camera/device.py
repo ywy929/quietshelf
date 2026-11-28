@@ -103,6 +103,12 @@ class Camera:
         self.clock_offset = 0.0
         self._wake(0, self.clock())
 
+    def drift(self, *, per_sleep_s: float, jump_s: float = 0.0) -> None:
+        """The device clock loses `per_sleep_s` at every sleep from now on, and moves `jump_s`
+        at once. Only a power cycle sets it right again (§11.6)."""
+        self.drift_per_sleep = per_sleep_s
+        self.clock_offset += jump_s
+
     def motion(self, at: float | None = None) -> None:
         """The sensor's line goes high, now or at the moment given (an input queued while the
         camera was busy keeps the moment it happened)."""

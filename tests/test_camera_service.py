@@ -68,3 +68,46 @@ def test_motion_pressed_during_a_cycle_keeps_the_moment_it_was_pressed() -> None
     finally:
         network.gate.set()
         floor.stop()
+
+
+def test_drift_and_the_battery_are_set_through_the_queue() -> None:
+    c, floor, network = rig()
+    network.gate.set()
+    try:
+        assert c.post("/camera/drift", json={"per_sleep_s": 2.5, "jump_s": 310}).status_code == 202
+        assert (
+            c.post("/camera/battery", json={"profile": "board", "speed": 1000}).status_code == 202
+        )
+        assert wait_until(lambda: floor.camera.battery.profile == "board", timeout_s=5)
+        assert floor.camera.drift_per_sleep == 2.5 and floor.camera.clock_offset == 310
+        assert floor.camera.battery.speed == 1000
+        assert c.post("/camera/battery", json={"profile": "lab", "speed": 1}).status_code == 422
+        assert c.post("/camera/battery", json={"profile": "board", "speed": 0}).status_code == 422
+    finally:
+        floor.stop()
+
+
+def test_with_the_floor_off_nothing_can_be_changed() -> None:
+    network = SlowNetwork()
+    network.gate.set()
+    camera = Camera(
+        device="cam-harbour-1",
+        scene=lambda: render("stocked", seed=1).jpeg,
+        network=network,
+        battery=Battery(),
+        clock=time.time,
+    )
+    floor = Floor(camera, {"kind": "stocked"})
+    c = TestClient(create_app(floor, floor_on=False))
+    for path, body in [
+        ("/camera/motion", None),
+        ("/camera/power", None),
+        ("/camera/scene", {"kind": "bare"}),
+        ("/camera/tag", {"record": "v=1"}),
+        ("/camera/faults", {"name": "ap-down", "on": True}),
+        ("/camera/drift", {"per_sleep_s": 1, "jump_s": 0}),
+        ("/camera/battery", {"profile": "board", "speed": 1}),
+    ]:
+        assert c.post(path, json=body).status_code == 403, path
+    state = c.get("/camera/state").json()
+    assert state["floorOn"] is False and state["scene"] == "stocked"

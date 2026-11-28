@@ -1,4 +1,5 @@
 import socket
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -98,3 +99,31 @@ def database(postgres_container: Any) -> Iterator[str]:
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute("TRUNCATE readings, rejected RESTART IDENTITY")
     yield url
+
+
+TAG = "v=1\nssid=Harbour Street\npass=tins-and-loaves\nsec=psk\ncooldown=0\ntick=60\n"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture
+def upload_url(minio: Any) -> Iterator[str]:
+    import uvicorn
+
+    from quietshelf.upload.app import create_app
+    from quietshelf.upload.signer import MinioSigner
+
+    client, url, _ = minio
+    port = free_port()
+    app = create_app({"cam-harbour-1": "s3cret"}, MinioSigner(client, BUCKET, url))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    assert wait_until(lambda: server.started, timeout_s=10)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)

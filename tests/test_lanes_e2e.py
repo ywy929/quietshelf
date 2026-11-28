@@ -1,7 +1,6 @@
 """The camera on the real lanes: its frame into a real bucket, its readings through a real broker
 into Postgres."""
 
-import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -10,8 +9,7 @@ from typing import Any
 
 import psycopg
 import pytest
-import uvicorn
-from conftest import BUCKET, wait_until
+from conftest import BUCKET, TAG, free_port, wait_until
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from quietshelf.camera.battery import Battery
@@ -21,34 +19,11 @@ from quietshelf.ingest.ingest import Ingest
 from quietshelf.ingest.store import Store
 from quietshelf.ingest.subscriber import Subscriber
 from quietshelf.scene import render
-from quietshelf.upload.app import create_app
-from quietshelf.upload.signer import MinioSigner
 
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.filterwarnings("ignore:datetime.datetime.utcnow:DeprecationWarning"),
 ]
-TAG = "v=1\nssid=Harbour Street\npass=tins-and-loaves\nsec=psk\ncooldown=0\ntick=60\n"
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-@pytest.fixture
-def upload_url(minio: Any) -> Iterator[str]:
-    client, url, _ = minio
-    port = free_port()
-    app = create_app({"cam-harbour-1": "s3cret"}, MinioSigner(client, BUCKET, url))
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    assert wait_until(lambda: server.started, timeout_s=10)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(timeout=5)
 
 
 @pytest.fixture
