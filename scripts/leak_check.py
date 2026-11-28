@@ -69,8 +69,10 @@ class CannotCheck(Exception):
 def compile_term(line: str) -> re.Pattern[str]:
     parts = [re.escape(part) for part in line.split()]
     body = r"[\s_-]+".join(parts)
-    left = r"(?<![A-Za-z])" if line[0].isalpha() else ""
-    right = r"(?![A-Za-z])" if line[-1].isalpha() else ""
+    # A term is matched as a whole word: no letter or digit may touch either end, so an
+    # identifier such as a device code is not found inside a longer hex string or another code.
+    left = r"(?<![A-Za-z0-9])" if line[0].isalnum() else ""
+    right = r"(?![A-Za-z0-9])" if line[-1].isalnum() else ""
     return re.compile(left + body + right, re.IGNORECASE)
 
 
