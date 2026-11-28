@@ -192,16 +192,43 @@ def pipeline() -> None:
         stop.set()
 
 
+def api() -> None:
+    from quietshelf.api.app import create_app
+    from quietshelf.api.broker import Broker
+    from quietshelf.api.bucket import MinioBucket
+    from quietshelf.api.readings import Readings
+    from quietshelf.api.verdicts import VerdictCache
+    from quietshelf.pipeline.config import load_devices
+
+    devices = load_devices(_env("QUIETSHELF_DEVICES", '{"cam-harbour-1": 270}'))
+    # Links are signed for the address the browser uses; the pages proxy it to the store.
+    signer = Minio(
+        _env("QUIETSHELF_PUBLIC_STORE", "127.0.0.1:8560"),
+        access_key=_env("QUIETSHELF_STORE_USER", "quietshelf"),
+        secret_key=_env("QUIETSHELF_STORE_PASSWORD", "quietshelf-local"),
+        secure=False,
+        region="us-east-1",
+    )
+    bucket = MinioBucket(_minio(), signer, _env("QUIETSHELF_BUCKET", "shelf"))
+    url = _env("QUIETSHELF_DATABASE_URL", "postgresql://quietshelf:quietshelf-local@db/quietshelf")
+    app = create_app(Broker(bucket, devices, VerdictCache(bucket)), Readings(url), devices)
+    uvicorn.run(app, host=_env("QUIETSHELF_BIND", "0.0.0.0"), port=8580, log_level="warning")  # noqa: S104
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     parser = argparse.ArgumentParser(prog="quietshelf")
-    parser.add_argument("command", choices=["upload", "ingest", "camera", "pipeline", "migrate"])
+    parser.add_argument(
+        "command", choices=["upload", "ingest", "camera", "pipeline", "api", "migrate"]
+    )
     command = parser.parse_args().command
     if command == "migrate":
         from quietshelf.db.migrate import migrate
 
         print(migrate(_env("QUIETSHELF_DATABASE_URL", "")))
     else:
-        {"upload": upload, "ingest": ingest, "camera": camera, "pipeline": pipeline}[command]()
+        {"upload": upload, "ingest": ingest, "camera": camera, "pipeline": pipeline, "api": api}[
+            command
+        ]()
