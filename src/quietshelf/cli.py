@@ -58,28 +58,6 @@ def upload() -> None:
     )
 
 
-def _public_keys(folder: Path) -> dict[str, object]:
-    from cryptography.hazmat.primitives import serialization
-
-    keys: dict[str, object] = {}
-    for pub in folder.glob("*.pub"):
-        keys[pub.stem] = serialization.load_pem_public_key(pub.read_bytes())
-    return keys
-
-
-class _KeyFolder(dict):  # type: ignore[type-arg]
-    """Public keys read from a folder, read again when an unknown camera speaks."""
-
-    def __init__(self, folder: Path) -> None:
-        super().__init__(_public_keys(folder))
-        self._folder = folder
-
-    def get(self, device, default=None):  # type: ignore[no-untyped-def]
-        if device not in self:
-            self.update(_public_keys(self._folder))
-        return super().get(device, default)
-
-
 def ingest() -> None:
     from quietshelf.db.migrate import migrate
     from quietshelf.ingest.ingest import Ingest
@@ -88,7 +66,9 @@ def ingest() -> None:
 
     url = _env("QUIETSHELF_DATABASE_URL", "postgresql://quietshelf:quietshelf-local@db/quietshelf")
     migrate(url)
-    keys = _KeyFolder(Path(_env("QUIETSHELF_KEYS", "/keys")))
+    from quietshelf.ingest.keys import KeyFolder
+
+    keys = KeyFolder(Path(_env("QUIETSHELF_KEYS", "/keys")))
     ready = os.environ.get("QUIETSHELF_READY_FILE")
     subscriber = Subscriber(
         Ingest(Store(url), keys),
@@ -107,7 +87,11 @@ def camera() -> None:
     from quietshelf.scene import render
 
     device = _env("QUIETSHELF_DEVICE", "cam-harbour-1")
-    key = device_key(Path(_env("QUIETSHELF_KEYS", "/keys")), device)
+    key = device_key(
+        Path(_env("QUIETSHELF_PRIVATE_KEYS", "/camera-keys")),
+        Path(_env("QUIETSHELF_KEYS", "/keys")),
+        device,
+    )
     network = RealNetwork(
         device,
         _env("QUIETSHELF_DEVICE_SECRET", ""),
@@ -137,10 +121,8 @@ def camera() -> None:
     tag = os.environ.get("QUIETSHELF_INSTALL_TAG")
     if tag:
         cam.write_tag(tag.replace("\\n", "\n"))
-    with floor.lock:
-        cam.power_cycle()
-    stop = threading.Event()
-    threading.Thread(target=floor.tick_forever, args=(stop,), daemon=True).start()
+    floor.submit("power")
+    floor.start()
     try:
         uvicorn.run(
             create_app(floor),
@@ -149,7 +131,7 @@ def camera() -> None:
             log_level="warning",
         )
     finally:
-        stop.set()
+        floor.stop()
         network.close()
 
 

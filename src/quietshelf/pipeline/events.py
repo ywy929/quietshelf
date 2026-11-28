@@ -35,7 +35,7 @@ def parse_event(body: bytes, devices: Mapping[str, int]) -> Parsed:
     out = Parsed()
     try:
         message = json.loads(body)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):  # bad JSON, bad UTF-8, or a number too long
         out.dropped += 1
         return out
     records = message.get("Records") if isinstance(message, dict) else None
@@ -44,8 +44,10 @@ def parse_event(body: bytes, devices: Mapping[str, int]) -> Parsed:
         return out
     for record in records:
         s3 = record.get("s3") if isinstance(record, dict) else None
-        bucket = s3.get("bucket", {}).get("name") if isinstance(s3, dict) else None
-        obj = s3.get("object", {}).get("key") if isinstance(s3, dict) else None
+        s3 = s3 if isinstance(s3, dict) else {}
+        bucket_part, obj_part = s3.get("bucket"), s3.get("object")
+        bucket = bucket_part.get("name") if isinstance(bucket_part, dict) else None
+        obj = obj_part.get("key") if isinstance(obj_part, dict) else None
         if not isinstance(bucket, str) or not bucket or not isinstance(obj, str) or not obj:
             out.dropped += 1
             continue

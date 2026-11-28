@@ -23,9 +23,13 @@ WINDOW_S = 300
 SLOT_S = 300
 RATE = 10  # slots a minute per camera
 MAX_BYTES = 2 * 1024 * 1024
-TRIGGER = re.compile(r"^[a-z]{1,16}$")
-CAPTURED_AT = re.compile(r"^\d{1,12}$")
-NONCE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+# Whole-string, ASCII-only patterns: "$" alone lets a trailing newline through, and "\d" alone
+# takes other scripts' digits.
+TRIGGER = re.compile(r"[a-z]{1,16}", re.ASCII)
+CAPTURED_AT = re.compile(r"[0-9]{1,12}", re.ASCII)
+NONCE = re.compile(r"[A-Za-z0-9_-]{16,64}", re.ASCII)
+TIME = re.compile(r"[0-9]{1,12}", re.ASCII)
+HEX = re.compile(r"[0-9a-f]{64}", re.ASCII)
 NOT_AUTHORISED = JSONResponse({"error": "Not authorised."}, 401)
 
 
@@ -62,11 +66,14 @@ def create_app(
         nonce = request.headers.get("X-Nonce", "")
         given = request.headers.get("X-Signature", "")
         secret = keys.get(device)
-        if not secret or not t.isdigit() or not NONCE.match(nonce):
+        if not secret or not TIME.fullmatch(t) or not NONCE.fullmatch(nonce):
+            return None
+        if not HEX.fullmatch(given) or not content_type.isascii():
             return None
         if abs(int(t) - now()) > WINDOW_S:
             return None
-        if not hmac.compare_digest(signature(secret, device, t, nonce, content_type), given):
+        expected = signature(secret, device, t, nonce, content_type)
+        if not hmac.compare_digest(expected.encode(), given.encode()):
             return None
         # A nonce is kept as long as its timestamp could still be accepted.
         for k, at in list(seen.items()):
@@ -92,11 +99,11 @@ def create_app(
             return JSONResponse({"error": "Only JPEG frames are taken."}, 415)
         meta: dict[str, str] = {}
         if body.trigger is not None:
-            if not TRIGGER.match(body.trigger):
+            if not TRIGGER.fullmatch(body.trigger):
                 return JSONResponse({"error": "The trigger is a short lowercase word."}, 400)
             meta["trigger"] = body.trigger
         if body.captured_at is not None:
-            if not CAPTURED_AT.match(body.captured_at):
+            if not CAPTURED_AT.fullmatch(body.captured_at):
                 return JSONResponse({"error": "The capture time is a whole number."}, 400)
             meta["captured-at"] = body.captured_at
         day = datetime.fromtimestamp(now(), UTC).strftime("%Y%m%d")

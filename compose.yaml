@@ -95,7 +95,8 @@ services:
       # Demo mode: no cooldown, a frame a minute. The installer's tag, written before power-on.
       QUIETSHELF_INSTALL_TAG: "v=1\\nssid=Harbour Street\\npass=tins-and-loaves\\nsec=psk\\ncooldown=0\\ntick=60\\n"
     volumes:
-      - keys:/keys
+      - camera-keys:/camera-keys  # the private key: only the camera mounts this
+      - keys:/keys  # the public key, for ingest
     ports:
       - "127.0.0.1:8570:8520"
     depends_on:
@@ -106,6 +107,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  camera-keys:
   keys:
   store-data:
   broker-data:

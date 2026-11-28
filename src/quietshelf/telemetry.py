@@ -12,7 +12,7 @@ import binascii
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -87,7 +87,11 @@ class Refused:
     detail: str
 
 
-def check(message: object, keys: Mapping[str, Ed25519PublicKey]) -> Reading | Refused:
+class KeyLookup(Protocol):
+    def get(self, key: str, /) -> Ed25519PublicKey | None: ...
+
+
+def check(message: object, keys: KeyLookup) -> Reading | Refused:
     if not isinstance(message, dict):
         return Refused("not-an-object", type(message).__name__)
     signature = message.get("sig")

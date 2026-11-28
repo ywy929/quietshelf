@@ -175,16 +175,56 @@ def test_the_verdict_says_what_and_when() -> None:
     assert store.objects[MASKED].metadata == META
 
 
-def test_a_frame_that_fails_five_times_is_moved_aside() -> None:
-    pipeline, store, _ = rig()
+def poisoning_rig() -> tuple[Pipeline, RecordingStore, list[float]]:
+    store = RecordingStore()
     store.objects[RAW] = Stored(b"\xff\xd8 poison", dict(META), "image/jpeg")
+    clock = [1_800_000_000.0]
+    pipeline = Pipeline(
+        store,
+        {"cam-harbour-1": 270},
+        SceneDetector(),
+        SpyVision(),
+        sleep=lambda s: None,
+        clock=lambda: clock[0],
+    )
+    return pipeline, store, clock
+
+
+def test_five_quick_failures_do_not_poison_a_frame() -> None:
+    # A store or detector fault of a few seconds must not move a frame with a face out of the
+    # normal path: MinIO redelivers a failed event every few seconds.
+    pipeline, store, clock = poisoning_rig()
+    for _ in range(20):
+        with pytest.raises(Exception):  # noqa: B017
+            pipeline.handle(RAW)
+        clock[0] += 3
+    assert store.writes == []
+
+
+def test_a_frame_that_keeps_failing_for_ten_minutes_is_moved_aside_inside_quarantine() -> None:
+    pipeline, store, clock = poisoning_rig()
     for _ in range(4):
         with pytest.raises(Exception):  # noqa: B017
             pipeline.handle(RAW)
-    assert store.writes == []
+        clock[0] += 200
     assert pipeline.handle(RAW) == "poisoned"
-    assert store.writes == [("copy", "poison/cam-harbour-1/20261129/0123abcd.jpg"), ("delete", RAW)]
+    # Still inside quarantine: private, cleared by the same one-day rule, and five segments deep,
+    # so the event filter never takes it for work.
+    assert store.writes == [
+        ("copy", "quarantine/poison/cam-harbour-1/20261129/0123abcd.jpg"),
+        ("delete", RAW),
+    ]
     assert pipeline.counts["poisoned"] == 1
+
+
+def test_a_frame_too_large_to_be_a_camera_frame_is_refused_before_decoding() -> None:
+    pipeline, store, _ = rig()
+    big = io.BytesIO()
+    Image.new("RGB", (4000, 3000), (200, 200, 200)).save(big, format="JPEG", quality=50)
+    store.objects[RAW] = Stored(big.getvalue(), dict(META), "image/jpeg")
+    with pytest.raises(ValueError, match="pixels"):
+        pipeline.handle(RAW)
+    assert store.writes == []
 
 
 def test_a_name_the_filter_would_not_pass_is_refused_outright() -> None:

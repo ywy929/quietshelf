@@ -16,7 +16,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
 
-RUN useradd --system --no-create-home quietshelf && mkdir /data /keys && chown quietshelf:quietshelf /data /keys
+RUN useradd --system --no-create-home quietshelf && mkdir /data /keys /camera-keys && chown quietshelf:quietshelf /data /keys /camera-keys
 USER quietshelf
 
 ENTRYPOINT ["quietshelf"]

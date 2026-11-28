@@ -28,6 +28,8 @@ from quietshelf.pipeline.vision import Vision, judge
 log = logging.getLogger(__name__)
 QUALITY = 90
 POISON_AFTER = 5
+POISON_SPAN_S = 600  # failures must also span ten minutes: MinIO redelivers every few seconds
+MAX_PIXELS = 2 * 1920 * 1080  # twice the camera's frame; anything larger is not one
 
 __all__ = ["Pipeline", "decode", "detect", "encode", "mask", "rotate"]
 
@@ -36,6 +38,9 @@ def decode(data: bytes) -> Image.Image:
     image = Image.open(io.BytesIO(data))
     if image.format != "JPEG":
         raise ValueError(f"not a JPEG but {image.format}")
+    width, height = image.size  # from the header, before any decoding
+    if width * height > MAX_PIXELS:
+        raise ValueError(f"{width}x{height} is {width * height} pixels, too many for a frame")
     image.load()
     return image.convert("RGB")
 
@@ -69,7 +74,8 @@ class Pipeline:
         self.sleep = sleep
         self.clock = clock
         self.counts: Counter[str] = Counter()
-        self._failures: Counter[str] = Counter()  # in memory: a restart allows five more tries
+        self._failures: Counter[str] = Counter()  # in memory: a restart starts the count again
+        self._first_failure: dict[str, float] = {}
         self._locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
         self._guard = threading.Lock()
 
@@ -85,15 +91,19 @@ class Pipeline:
                 outcome = self._process(raw_key)
             except Exception:
                 self._failures[raw_key] += 1
+                first = self._first_failure.setdefault(raw_key, self.clock())
                 self.counts["failed"] += 1
-                if self._failures[raw_key] < POISON_AFTER:
+                if self._failures[raw_key] < POISON_AFTER or self.clock() - first < POISON_SPAN_S:
                     raise
-                log.exception("Frame %s failed %d times; moving it aside.", raw_key, POISON_AFTER)
+                log.exception("Frame %s kept failing for ten minutes; moving it aside.", raw_key)
                 _, device, day, name = raw_key.split("/")
-                self.store.copy(raw_key, f"poison/{device}/{day}/{name}")
+                # Inside quarantine: private like every raw, cleared by the same one-day rule,
+                # and five segments deep, so the event filter never takes it for work.
+                self.store.copy(raw_key, f"quarantine/poison/{device}/{day}/{name}")
                 self.store.delete(raw_key)
                 outcome = "poisoned"
             self._failures.pop(raw_key, None)
+            self._first_failure.pop(raw_key, None)
             with self._guard:
                 self._locks.pop(raw_key, None)
             self.counts[outcome] += 1

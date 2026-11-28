@@ -125,6 +125,7 @@ def test_the_sweep_picks_up_a_frame_whose_event_never_came(minio: Any) -> None:
     store = MinioStore(minio[0], PLAIN)  # this bucket sends no events at all
     key = upload(store, "e2e-lost")
     pipeline = Pipeline(store, DEVICES, SceneDetector(), LocalEstimator())
-    assert Sweeper(store, pipeline, min_age_s=0).sweep_once() == 1
+    # Other tests leave frames in this shared bucket; the sweep takes them all, this one included.
+    assert Sweeper(store, pipeline, min_age_s=0).sweep_once() >= 1
     assert store.get(key) is None
     assert store.get(key.replace("quarantine/", "redacted/") + ".verdict.json") is not None

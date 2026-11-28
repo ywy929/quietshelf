@@ -103,8 +103,10 @@ class Camera:
         self.clock_offset = 0.0
         self._wake(0, self.clock())
 
-    def motion(self) -> None:
-        now = self.clock()
+    def motion(self, at: float | None = None) -> None:
+        """The sensor's line goes high, now or at the moment given (an input queued while the
+        camera was busy keeps the moment it happened)."""
+        now = self.clock() if at is None else at
         self._fire_alarms(now, inclusive=False)
         if not self.powered or self.sleep is None:
             return

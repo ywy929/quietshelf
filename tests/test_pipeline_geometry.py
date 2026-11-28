@@ -58,6 +58,12 @@ def test_a_name_arrives_url_encoded() -> None:
     [
         b"{nope",
         b"[]",
+        b'{"Records": [{"s3": {"bucket": "x", "object": {"key": "k"}}}]}',
+        b'{"Records": [{"s3": {"bucket": {"name": "shelf"}, "object": ["k"]}}]}',
+        b'{"Records": [7]}',
+        b'{"Records": [{"s3": {"bucket": {"name": "shelf"}, "object": {"key": 1'
+        + b"2" * 5000
+        + b"}}}]}",
         json.dumps({"Records": [{"s3": {"object": {"key": GOOD}}}]}).encode(),
         json.dumps({"Records": [{"s3": {"bucket": {"name": "shelf"}, "object": {}}}]}).encode(),
     ],

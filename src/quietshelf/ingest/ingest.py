@@ -8,15 +8,21 @@ import json
 import logging
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 import psycopg
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from quietshelf.ingest.store import Store
-from quietshelf.telemetry import Refused, check
+from quietshelf.telemetry import KeyLookup, Refused, check
 
 log = logging.getLogger(__name__)
+
+
+def _printable(text: str) -> str:
+    """Text that Postgres will take: no NUL and no lone surrogates."""
+    return text.encode("utf-8", "replace").decode("utf-8").replace("\x00", "\ufffd")[:200]
+
+
 RETRY_WAITS = (0.25, 0.5, 1.0, 2.0)
 
 
@@ -24,7 +30,7 @@ class Ingest:
     def __init__(
         self,
         store: Store,
-        keys: Mapping[str, Ed25519PublicKey],
+        keys: KeyLookup,
         *,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -34,12 +40,19 @@ class Ingest:
         self.counts: Counter[str] = Counter()
 
     def handle(self, topic: str, payload: bytes) -> bool:
+        """True when the broker may forget the message: stored, repeated, or rejected on the
+        record. False only while the database is unreachable. Nothing a sender can put in a
+        message makes this raise or stall: one such message once stopped ingest for good."""
         try:
             message: object = json.loads(payload)
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        except (ValueError, RecursionError):  # bad JSON, bad UTF-8, or a number too long
             result: object = Refused("not-json", "not a JSON message")
         else:
-            result = check(message, self._keys)
+            try:
+                result = check(message, self._keys)
+            except Exception as e:  # noqa: BLE001 - a key file or a check that cannot cope
+                log.exception("A message could not be checked.")
+                result = Refused("unusable", _printable(f"{type(e).__name__}: {e}"))
         waits = iter(RETRY_WAITS)
         while True:
             try:
@@ -60,8 +73,9 @@ class Ingest:
                     self._store.reconnect()
                 except psycopg.OperationalError:
                     pass
-            except psycopg.Error as e:
+            except (psycopg.Error, ValueError) as e:  # ValueError covers text Postgres refuses
                 if isinstance(result, Refused):
-                    log.exception("Could not even record a rejection.")
-                    return False
-                result = Refused("unstorable", str(e)[:200])
+                    log.exception("Could not even record a rejection; the message is dropped.")
+                    self.counts["lost"] += 1
+                    return True
+                result = Refused("unstorable", _printable(f"{type(e).__name__}: {e}"))

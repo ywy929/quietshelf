@@ -162,3 +162,24 @@ def test_a_replayed_nonce_is_forgotten_once_its_window_has_passed() -> None:
     assert ask(c).status_code == 200
     clock[0] += 700
     assert ask(c, t=NOW + 700).status_code == 200
+
+
+@pytest.mark.parametrize("header", [("X-Time", "²"), ("X-Signature", "é" * 64)])
+def test_a_header_outside_ascii_gets_the_same_refusal_as_any_other(header: tuple[str, str]) -> None:
+    c, _ = client()
+    headers = {
+        "X-Device": "cam-harbour-1",
+        "X-Time": str(NOW),
+        "X-Nonce": "n" * 16,
+        "X-Signature": sign("cam-harbour-1", NOW, "n" * 16),
+    }
+    headers[header[0]] = header[1]
+    raw = {k: v.encode("latin-1") for k, v in headers.items()}
+    reply = c.post("/v1/slots", json={"content_type": "image/jpeg"}, headers=raw)  # type: ignore[arg-type]
+    assert (reply.status_code, reply.json()) == (401, {"error": "Not authorised."})
+
+
+@pytest.mark.parametrize("field", [("trigger", "motion\n"), ("captured_at", "123\n")])
+def test_a_metadata_value_with_a_trailing_newline_is_refused(field: tuple[str, str]) -> None:
+    c, _ = client()
+    assert ask(c, body={"content_type": "image/jpeg", field[0]: field[1]}).status_code == 400

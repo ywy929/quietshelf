@@ -1,8 +1,9 @@
 """The pipeline as a service: MinIO's webhook delivers storage events, and a sweep every 30 s
 picks up any raw frame still waiting in quarantine, as the original's local polling loop did.
 
-A frame that fails before its masked upload gets a 500, so MinIO's queued target delivers the
-event again; the bucket is the work queue either way (§7.11).
+A frame that fails before its masked upload is acknowledged all the same and left to the sweep:
+MinIO sends queued events in order and retries the head, so one failing frame would otherwise
+hold back every frame behind it. The bucket is the work queue (§7.11).
 """
 
 from __future__ import annotations
@@ -69,7 +70,9 @@ def create_app(pipeline: Pipeline, devices: Mapping[str, int], token: str) -> Fa
     def authorised(request: Request) -> bool:
         given = request.headers.get("Authorization", "")
         given = given.removeprefix("Bearer ").strip()
-        return bool(expected) and hmac.compare_digest(given, expected)
+        if not given.isascii():
+            return False
+        return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
 
     @app.post("/events", response_model=None)
     async def events(request: Request) -> dict[str, int] | JSONResponse:
@@ -83,9 +86,8 @@ def create_app(pipeline: Pipeline, devices: Mapping[str, int], token: str) -> Fa
             try:
                 outcome = await run_in_threadpool(pipeline.handle, key)
             except Exception:
-                log.exception("Frame %s failed; the event will be delivered again.", key)
-                counts["failed"] += 1
-                return JSONResponse({"error": "The frame could not be processed yet."}, 500)
+                log.exception("Frame %s failed; the sweep will try it again.", key)
+                outcome = "deferred"
             counts[outcome] += 1
             reply[outcome] += 1
         return dict(reply)

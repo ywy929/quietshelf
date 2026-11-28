@@ -75,8 +75,11 @@ class Store:
         return "stored" if cur.rowcount == 1 else "repeat"
 
     def reject(self, topic: str, payload: bytes, refused: Refused) -> None:
-        text = payload[:KEPT].decode("utf-8", errors="replace").replace("\x00", "�")
+        def clean(text: str) -> str:
+            return text.encode("utf-8", "replace").decode("utf-8").replace("\x00", "\ufffd")
+
+        text = clean(payload[:KEPT].decode("utf-8", errors="replace"))
         self._conn.execute(
             "INSERT INTO rejected (topic, reason, detail, payload) VALUES (%s, %s, %s, %s)",
-            (topic[:200], refused.reason, refused.detail.replace("\x00", "�"), text),
+            (clean(topic[:200]), refused.reason, clean(refused.detail), text),
         )
