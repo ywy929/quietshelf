@@ -74,3 +74,18 @@ body {
 .timeline li { display: flex; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
 .timeline time { color: var(--muted); font-variant-numeric: tabular-nums; }
 footer { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.panel h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.facts { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.facts-line { color: var(--muted); margin: 0; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.toggle { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 360px; }
+.field input, .field select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.error { color: var(--empty); }
+.serial { list-style: none; margin: 0; padding: 10px; background: #14120f; color: #d8d2c8; border-radius: 8px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 360px; overflow: auto; }
+.serial time { color: #8f877d; }
+a { color: var(--accent); }

@@ -90,6 +90,8 @@ services:
     build: .
     command: ["camera"]
     environment:
+      # Off for a published demo: the floor can then watch the camera but not change it.
+      QUIETSHELF_FLOOR: "on"
       QUIETSHELF_DEVICE: cam-harbour-1
       QUIETSHELF_DEVICE_SECRET: harbour-street-demo-secret
       # Demo mode: no cooldown, a frame a minute. The installer's tag, written before power-on.

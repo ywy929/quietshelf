@@ -69,3 +69,29 @@ def test_the_api_refuses_a_quarantine_name() -> None:
         f"{PAGES}/api/cameras/cam-harbour-1/snapshot?day=20261129&name=quarantine", timeout=5
     )
     assert reply.status_code == 404
+
+
+def test_the_floor_loads_and_reaches_the_camera_and_the_pipeline() -> None:
+    assert '<div id="root">' in httpx.get(f"{PAGES}/floor", timeout=5).text
+    state = httpx.get(f"{PAGES}/camera/state", timeout=5).json()
+    assert state["device"] == "cam-harbour-1" and state["floorOn"] is True
+    assert "counts" in httpx.get(f"{PAGES}/pipeline/health", timeout=5).json()
+    # Not proxied: the static fallback refuses it before anything reaches the pipeline.
+    events = httpx.post(f"{PAGES}/pipeline/events", json={"Records": []}, timeout=5)
+    assert events.status_code in (404, 405)
+
+
+def test_a_scene_change_and_a_wave_make_a_new_judged_frame() -> None:
+    (before,) = cameras_with_a_snapshot()
+    assert httpx.post(f"{PAGES}/camera/scene", json={"kind": "half"}, timeout=5).status_code == 200
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        httpx.post(f"{PAGES}/camera/motion", timeout=5)
+        snap = httpx.get(f"{PAGES}/api/cameras/cam-harbour-1/snapshot", timeout=5).json()
+        verdict = snap["verdict"]
+        if snap["key"] != before["snapshot"]["key"] and verdict and verdict["state"] == "partial":
+            break
+        time.sleep(3)
+    else:
+        pytest.fail("no new partial verdict in 90 s")
+    httpx.post(f"{PAGES}/camera/scene", json={"kind": "stocked"}, timeout=5)
