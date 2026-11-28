@@ -84,3 +84,17 @@ def running_broker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[s
 def broker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str, int]]:
     with running_broker(tmp_path_factory) as (host, port, _):
         yield host, port
+
+
+@pytest.fixture
+def database(postgres_container: Any) -> Iterator[str]:
+    """A migrated, empty database, as a connection string."""
+    import psycopg
+
+    from quietshelf.db.migrate import migrate
+
+    url = postgres_container.get_connection_url()
+    migrate(url)
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("TRUNCATE readings, rejected RESTART IDENTITY")
+    yield url
