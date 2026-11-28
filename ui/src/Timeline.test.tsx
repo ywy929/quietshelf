@@ -26,3 +26,21 @@ test("an empty timeline says so", () => {
   render(<Timeline events={[]} />);
   expect(within(screen.getByRole("region", { name: "Today" })).getByText(/nothing has happened/i)).toBeInTheDocument();
 });
+
+test("a verdict is listed only when the state changes, and the list stops at twelve rows", () => {
+  const v = (m: number, state: string): TimelineEvent => ({ kind: "verdict", at: at(9, m), state, bare_pct: state === "stocked" ? 11 : 52, confidence: 0.9, key: `k${m}` });
+  const events = [v(9, "stocked"), v(8, "partial"), v(7, "partial"), v(6, "stocked"), v(5, "stocked"), v(4, "stocked")];
+  render(<Timeline events={events} />);
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "09:09Judged stocked · 11% bare",
+    "09:07Judged partly empty · 52% bare",
+    "09:04Judged stocked · 11% bare",
+  ]);
+});
+
+test("a long day is cut to the twelve latest rows", () => {
+  const events: TimelineEvent[] = Array.from({ length: 30 }, (_, i) => ({ kind: "verdict", at: at(9, 59 - i), state: i % 2 ? "stocked" : "partial", bare_pct: 11, confidence: 0.9, key: `k${i}` }));
+  render(<Timeline events={events} />);
+  expect(screen.getAllByRole("listitem")).toHaveLength(12);
+  expect(screen.getByText(/and 18 earlier/)).toBeInTheDocument();
+});

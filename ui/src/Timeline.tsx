@@ -11,11 +11,30 @@ function describe(e: TimelineEvent): string | null {
   return null; // a quiet reading is not an event
 }
 
+const MAX_ROWS = 12;
+
+/** Events arrive newest first. A verdict is worth a row only when the state differs from the
+ * verdict before it: a frame a minute would otherwise bury the changes. */
+function changes(events: TimelineEvent[]): TimelineEvent[] {
+  let last: string | null = null;
+  const kept: TimelineEvent[] = [];
+  for (const e of [...events].reverse()) {
+    if (e.kind === "verdict") {
+      if (e.state === last) continue;
+      last = e.state;
+    }
+    kept.push(e);
+  }
+  return kept.reverse();
+}
+
 export function Timeline({ events }: { events: TimelineEvent[] }) {
-  const rows = events.flatMap((e) => {
+  const all = changes(events).flatMap((e) => {
     const text = describe(e);
     return text === null ? [] : [{ at: e.at, text, key: `${e.kind}-${e.at}` }];
   });
+  const rows = all.slice(0, MAX_ROWS);
+  const earlier = all.length - rows.length;
   return (
     <section className="timeline" aria-label="Today">
       <h3>Today</h3>
@@ -31,6 +50,7 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
           ))}
         </ol>
       )}
+      {earlier > 0 && <p className="quiet">{`and ${earlier} earlier`}</p>}
     </section>
   );
 }
