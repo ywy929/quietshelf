@@ -1,0 +1,95 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref makes the older run pointless; runs on main always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Every action is pinned to a full commit, with its version in a comment.
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -W error -q -p no:cacheprovider -m "not e2e and not stack"
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen
+      - run: uv run pytest -W error -q -p no:cacheprovider -m e2e
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen
+      - run: docker compose up -d --build --wait
+      - run: uv run pytest -m stack -W error -rf -q -p no:cacheprovider
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
+
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: hashFiles('ui/package-lock.json') != ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm --prefix ui ci
+      - run: npm --prefix ui run check
+
+  leak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Leak check
+        env:
+          QUIETSHELF_LEAK_WORDS: ${{ secrets.QUIETSHELF_LEAK_WORDS }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        run: |
+          # Only a fork's pull request may run without the word list; anywhere else a missing secret fails.
+          if [ -z "$QUIETSHELF_LEAK_WORDS" ] && [ "$FROM_FORK" != "true" ]; then
+            echo "::error::The QUIETSHELF_LEAK_WORDS secret is not set."
+            exit 1
+          fi
+          printf '%s' "$QUIETSHELF_LEAK_WORDS" > "$RUNNER_TEMP/leak-words.txt"
+          base="${PR_BASE:-$EVENT_BEFORE}"
+          python3 scripts/leak_check.py --ci --words "$RUNNER_TEMP/leak-words.txt" \
+            --range "${base}..${GITHUB_SHA}"

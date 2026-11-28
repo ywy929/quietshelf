@@ -1,0 +1,1 @@
+# Exact strings the leak check ignores (placeholders, not secrets). One per line.
